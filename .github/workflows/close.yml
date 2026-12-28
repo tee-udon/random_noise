@@ -1,0 +1,25 @@
+# Takes albums down when their time is over, also when the Mac that made them is off.
+name: Close the door
+on:
+  schedule:
+    - cron: '23 */6 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+concurrency: close
+jobs:
+  close:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git clone -q --depth 1 "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY.git" site
+          cd site
+          sh close.sh "$(date +%s)" || exit 0
+          tip="$(git rev-parse origin/main)"
+          # Without a history, if a job may do that. Or else as a normal change, and the Mac starts the history over when it is back.
+          git push -q --force-with-lease=main:"$tip" origin clean:main || git push -q --force-with-lease=main:"$tip" origin taken:main
+          curl -fsS --retry 5 --retry-delay 20 --retry-all-errors -o /dev/null -X POST -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$GITHUB_REPOSITORY/pages/builds"
